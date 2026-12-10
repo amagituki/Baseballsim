@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>⚡ LoL スキルショット弾幕回避（一撃死モード）</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#091428">
+  <style>
+    :root {
+      --bg: #091428;
+      --panel: #0a192f;
+      --gold: #c8aa6e;
+      --cyan: #0ac8b9;
+      --red: #f43f5e;
+      --text: #f0e6d2;
+    }
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* 上部HUD */
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--gold);
+      font-weight: 900;
+      z-index: 10;
+    }
+    .mode-tag {
+      font-size: 0.75rem;
+      color: var(--red);
+      border: 1px solid rgba(244, 63, 94, 0.5);
+      background: rgba(244, 63, 94, 0.14);
+      padding: 3px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.5px;
+    }
+    .score-val {
+      color: var(--gold);
+      font-size: 1.35rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .best-val {
+      color: var(--cyan);
+      font-size: 0.85rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ゲームキャンバス領域 */
+    .canvas-wrap {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      background: #071222;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 下部アクションバー（フラッシュ専用） */
+    .controls {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 12px 16px;
+      background: var(--panel);
+      border-top: 1px solid var(--gold);
+      z-index: 10;
+    }
+    .btn-flash {
+      position: relative;
+      width: 100%;
+      max-width: 340px;
+      height: 60px;
+      background: linear-gradient(135deg, #fde047, #eab308);
+      border: 2px solid #ffffff;
+      border-radius: 16px;
+      font-weight: 900;
+      color: #091428;
+      font-size: 1.15rem;
+      letter-spacing: 1px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      box-shadow: 0 0 16px rgba(250, 204, 21, 0.35);
+      transition: transform 0.08s ease;
+    }
+    .btn-flash:active {
+      transform: scale(0.96);
+    }
+    .btn-flash .sub {
+      font-size: 0.7rem;
+      opacity: 0.85;
+      margin-top: 1px;
+    }
+    .cd-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(9, 20, 40, 0.85);
+      color: #fde047;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3rem;
+      font-weight: 900;
+      pointer-events: none;
+    }
+    .cd-overlay.hidden {
+      display: none;
+    }
+
+    /* スタート・ゲームオーバー画面オーバーレイ */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(9, 20, 40, 0.88);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      z-index: 20;
+    }
+    .overlay.hidden {
+      display: none;
+    }
+    .overlay h1 {
+      margin: 0 0 8px;
+      font-size: 1.55rem;
+      color: var(--gold);
+      letter-spacing: 1px;
+    }
+    .overlay p {
+      margin: 0 0 18px;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      color: #cbd5e1;
+      max-width: 340px;
+    }
+    .guide-box {
+      background: rgba(15, 30, 56, 0.9);
+      border: 1px solid #1e3a5f;
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      font-size: 0.82rem;
+      text-align: left;
+      color: #e2e8f0;
+      line-height: 1.75;
+    }
+    .guide-box strong { color: var(--cyan); }
+    .btn-play {
+      background: linear-gradient(90deg, #0397ab, #0ac8b9);
+      color: #091428;
+      border: 2px solid #fde047;
+      border-radius: 999px;
+      padding: 14px 38px;
+      font-size: 1.1rem;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(10, 200, 185, 0.5);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <span class="mode-tag">1-HIT KO</span>
+    <span id="score-val" class="score-val">0.0s</span>
+    <span id="best-val" class="best-val">BEST: 0.0s</span>
+  </div>
+
+  <div class="canvas-wrap" id="canvas-wrap">
+    <canvas id="game"></canvas>
+
+    <div id="overlay" class="overlay">
+      <h1 id="ov-title">SKILLSHOT DODGE</h1>
+      <p id="ov-desc">1発でも当たれば即終了！<br>ステップとフラッシュで弾幕を避け続けろ</p>
+      <div class="guide-box">
+        ・<strong>地面をタップ（長押しも可）</strong>：その地点へ移動<br>
+        ・<strong>✨ FLASHボタン（Fキー）</strong>：進行方向へ瞬間移動<br>
+        ・<strong>ギリギリ回避（GRAZE）</strong>：スコア +1.0s ボーナス
+      </div>
+      <button type="button" id="btn-play" class="btn-play">▶ START DODGE</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button type="button" id="btn-flash" class="btn-flash">
+      <span>✨ FLASH (F)</span>
+      <span class="sub">進行方向へ瞬間移動（CD 12秒）</span>
+      <div id="flash-cd" class="cd-overlay hidden">12</div>
+    </button>
+  </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const wrap = document.getElementById('canvas-wrap');
+
+  const scoreValEl = document.getElementById('score-val');
+  const bestValEl = document.getElementById('best-val');
+  const overlayEl = document.getElementById('overlay');
+  const ovTitleEl = document.getElementById('ov-title');
+  const ovDescEl = document.getElementById('ov-desc');
+  const btnPlay = document.getElementById('btn-play');
+  const btnFlash = document.getElementById('btn-flash');
+  const flashCdEl = document.getElementById('flash-cd');
+
+  let bestScore = parseFloat(localStorage.getItem('lol_dodge_1hit_best')) || 0;
+  bestValEl.textContent = `BEST: ${bestScore.toFixed(1)}s`;
+
+  let width = 360;
+  let height = 500;
+
+  function resize() {
+    const rect = wrap.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
+    canvas.width = width * window.devicePixelRatio;
+    canvas.height = height * window.devicePixelRatio;
+    ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let isPlaying = false;
+  let elapsed = 0;
+  let bonusTime = 0;
+  let lastTime = 0;
+  let isPointerDown = false;
+
+  const player = {
+    x: 180,
+    y: 300,
+    tx: 180,
+    ty: 300,
+    radius: 13,
+    hitboxRadius: 8, // 中心の白いコアが当たり判定
+    speed: 230,
+    flashCooldown: 0,
+    flashMaxCd: 12,
+    flashDist: 115,
+    facingAngle: -Math.PI / 2,
+    invulnTimer: 0
+  };
+
+  let clickMarkers = [];
+  let floatingTexts = [];
+  let skillshots = [];
+  let shockwave = null;
+  let waveTimer = 0;
+
+  let audioCtx = null;
+  function playTone(freq, type = 'triangle', duration = 0.12, vol = 0.18) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (e) {}
+  }
+
+  function addFloatingText(x, y, text, color = '#fde047') {
+    floatingTexts.push({ x, y, text, color, life: 0.85 });
+  }
+
+  function getRandomEdgePoint() {
+    const edge = Math.floor(Math.random() * 4);
+    if (edge === 0) return { x: Math.random() * width, y: -16 };
+    if (edge === 1) return { x: width + 16, y: Math.random() * height };
+    if (edge === 2) return { x: Math.random() * width, y: height + 16 };
+    return { x: -16, y: Math.random() * height };
+  }
+
+  function spawnPattern() {
+    const difficulty = Math.min(1, elapsed / 55);
+    const roll = Math.random();
+
+    if (roll < 0.45) {
+      // 1. 通常狙い撃ち
+      const p = getRandomEdgePoint();
+      const spread = (Math.random() - 0.5) * 0.34;
+      const angle = Math.atan2(player.y - p.y, player.x - p.x) + spread;
+      const speed = 225 + difficulty * 175;
+      skillshots.push({
+        x: p.x, y: p.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle,
+        radius: 8,
+        warnTimer: 0.34,
+        color: '#f43f5e',
+        grazed: false
+      });
+    } else if (roll < 0.75) {
+      // 2. 扇状3方向ショット
+      const p = getRandomEdgePoint();
+      const baseAngle = Math.atan2(player.y - p.y, player.x - p.x);
+      const speed = 200 + difficulty * 135;
+      [-0.24, 0, 0.24].forEach(offset => {
+        const a = baseAngle + offset;
+        skillshots.push({
+          x: p.x, y: p.y,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          angle: a,
+          radius: 7,
+          warnTimer: 0.42,
+          color: '#fb923c',
+          grazed: false
+        });
+      });
+    } else if (roll < 0.90) {
+      // 3. 高速スナイプ
+      const p = getRandomEdgePoint();
+      const angle = Math.atan2(player.y - p.y, player.x - p.x);
+      const speed = 440 + difficulty * 180;
+      skillshots.push({
+        x: p.x, y: p.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle,
+        radius: 7,
+        warnTimer: 0.56,
+        color: '#38bdf8',
+        grazed: false
+      });
+    } else {
+      // 4. 大型スネア弾
+      const p = getRandomEdgePoint();
+      const angle = Math.atan2(player.y - p.y, player.x - p.x);
+      const speed = 180 + difficulty * 105;
+      skillshots.push({
+        x: p.x, y: p.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle,
+        radius: 16,
+        warnTimer: 0.44,
+        color: '#c084fc',
+        grazed: false
+      });
+    }
+  }
+
+  function triggerFlash() {
+    if (!isPlaying || player.flashCooldown > 0) return;
+
+    const fx = player.x + Math.cos(player.facingAngle) * player.flashDist;
+    const fy = player.y + Math.sin(player.facingAngle) * player.flashDist;
+
+    const clampedX = Math.max(player.radius, Math.min(width - player.radius, fx));
+    const clampedY = Math.max(player.radius, Math.min(height - player.radius, fy));
+
+    addFloatingText(player.x, player.y, '✨', '#fde047');
+    player.x = clampedX;
+    player.y = clampedY;
+    player.tx = clampedX;
+    player.ty = clampedY;
+    player.flashCooldown = player.flashMaxCd;
+    player.invulnTimer = 0.22;
+    addFloatingText(player.x, player.y - 16, 'FLASH!', '#fde047');
+    playTone(880, 'triangle', 0.18, 0.25);
+  }
+
+  function updateMoveTarget(clientX, clientY, showMarker = true) {
+    if (!isPlaying) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.max(player.radius, Math.min(width - player.radius, clientX - rect.left));
+    const y = Math.max(player.radius, Math.min(height - player.radius, clientY - rect.top));
+
+    player.tx = x;
+    player.ty = y;
+    const dist = Math.hypot(x - player.x, y - player.y);
+    if (dist > 3) {
+      player.facingAngle = Math.atan2(y - player.y, x - player.x);
+    }
+    if (showMarker) {
+      clickMarkers.push({ x, y, life: 0.32 });
+    }
+  }
+
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#overlay')) return;
+    isPointerDown = true;
+    updateMoveTarget(e.clientX, e.clientY, true);
+  });
+
+  wrap.addEventListener('pointermove', (e) => {
+    if (!isPointerDown || !isPlaying) return;
+    updateMoveTarget(e.clientX, e.clientY, false);
+  });
+
+  window.addEventListener('pointerup', () => {
+    isPointerDown = false;
+  });
+
+  btnFlash.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    triggerFlash();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!isPlaying) return;
+    if (e.key === 'f' || e.key === 'F' || e.code === 'Space') {
+      e.preventDefault();
+      triggerFlash();
+    }
+  });
+
+  function startGame() {
+    elapsed = 0;
+    bonusTime = 0;
+    player.x = width / 2;
+    player.y = height / 2;
+    player.tx = player.x;
+    player.ty = player.y;
+    player.flashCooldown = 0;
+    player.invulnTimer = 0;
+
+    clickMarkers = [];
+    floatingTexts = [];
+    skillshots = [];
+    shockwave = null;
+    waveTimer = 0.3;
+
+    scoreValEl.textContent = '0.0s';
+    flashCdEl.classList.add('hidden');
+    overlayEl.classList.add('hidden');
+
+    isPlaying = true;
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function gameOver(hitX, hitY) {
+    isPlaying = false;
+    shockwave = { x: hitX, y: hitY, r: 8 };
+    draw();
+
+    try {
+      if (navigator.vibrate) navigator.vibrate([180, 60, 250]);
+    } catch (e) {}
+    playTone(150, 'sawtooth', 0.4, 0.28);
+
+    const finalScore = elapsed + bonusTime;
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
+      localStorage.setItem('lol_dodge_1hit_best', bestScore.toFixed(1));
+      bestValEl.textContent = `BEST: ${bestScore.toFixed(1)}s`;
+    }
+
+    setTimeout(() => {
+      ovTitleEl.textContent = 'YOU HAVE BEEN SLAIN';
+      ovDescEl.innerHTML = `記録: <strong style="color:#fde047;font-size:1.35rem;">${finalScore.toFixed(1)}s</strong><br>自己ベスト: ${bestScore.toFixed(1)}s`;
+      btnPlay.textContent = '↻ RETRY';
+      overlayEl.classList.remove('hidden');
+    }, 320);
+  }
+
+  btnPlay.addEventListener('click', startGame);
+
+  function update(dt) {
+    elapsed += dt;
+    const totalScore = elapsed + bonusTime;
+    scoreValEl.textContent = `${totalScore.toFixed(1)}s`;
+
+    if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+
+    if (player.flashCooldown > 0) {
+      player.flashCooldown = Math.max(0, player.flashCooldown - dt);
+      flashCdEl.classList.remove('hidden');
+      flashCdEl.textContent = Math.ceil(player.flashCooldown);
+    } else {
+      flashCdEl.classList.add('hidden');
+    }
+
+    const dx = player.tx - player.x;
+    const dy = player.ty - player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 2) {
+      const step = Math.min(dist, player.speed * dt);
+      player.x += (dx / dist) * step;
+      player.y += (dy / dist) * step;
+    }
+
+    waveTimer -= dt;
+    if (waveTimer <= 0) {
+      spawnPattern();
+      waveTimer = Math.max(0.26, 0.92 - elapsed * 0.012);
+    }
+
+    for (let i = skillshots.length - 1; i >= 0; i--) {
+      const s = skillshots[i];
+      if (s.warnTimer > 0) {
+        s.warnTimer -= dt;
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+
+      const hitDist = Math.hypot(s.x - player.x, s.y - player.y);
+
+      // 一撃即死判定
+      if (hitDist < s.radius + player.hitboxRadius && player.invulnTimer <= 0) {
+        gameOver(player.x, player.y);
+        return;
+      }
+
+      // グレイズ判定
+      if (!s.grazed && hitDist < s.radius + player.radius + 14) {
+        s.grazed = true;
+        bonusTime += 1.0;
+        addFloatingText(player.x, player.y - 22, 'GRAZE +1.0s', '#0ac8b9');
+        playTone(740, 'sine', 0.07, 0.12);
+      }
+
+      if (s.x < -80 || s.x > width + 80 || s.y < -80 || s.y > height + 80) {
+        skillshots.splice(i, 1);
+      }
+    }
+
+    clickMarkers = clickMarkers.filter(c => (c.life -= dt) > 0);
+    floatingTexts = floatingTexts.filter(t => {
+      t.y -= 28 * dt;
+      return (t.life -= dt) > 0;
+    });
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, width, height);
+
+    // フィールドグリッド
+    ctx.strokeStyle = 'rgba(30, 58, 95, 0.25)';
+    ctx.lineWidth = 1;
+    const gridSize = 48;
+    for (let x = 0; x < width; x += gridSize) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+    }
+    for (let y = 0; y < height; y += gridSize) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+    }
+
+    // 移動マーカー
+    for (const c of clickMarkers) {
+      ctx.strokeStyle = `rgba(10, 200, 185, ${c.life * 2.8})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, (0.32 - c.life) * 45 + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // スキルショット描画
+    for (const s of skillshots) {
+      if (s.warnTimer > 0) {
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.38)';
+        ctx.lineWidth = s.radius * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(s.x + Math.cos(s.angle) * 800, s.y + Math.sin(s.angle) * 800);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = s.color;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // プレイヤー描画
+    ctx.fillStyle = player.invulnTimer > 0 ? '#fde047' : '#0ac8b9';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 当たり判定コア（中心点）
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 進行方向インジケーター
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(
+      player.x + Math.cos(player.facingAngle) * (player.radius + 7),
+      player.y + Math.sin(player.facingAngle) * (player.radius + 7)
+    );
+    ctx.stroke();
+
+    // 被弾時の衝撃波リング
+    if (shockwave) {
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(shockwave.x, shockwave.y, 28, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // フローティングテキスト
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    for (const t of floatingTexts) {
+      ctx.fillStyle = t.color;
+      ctx.globalAlpha = Math.min(1, t.life * 1.5);
+      ctx.fillText(t.text, t.x, t.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function loop(now) {
+    if (!isPlaying) return;
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  draw();
+});
+</script>
+</body>
+</html>
